@@ -24,7 +24,14 @@ falls back to an empty list.
    slopes of the first half, second half and whole 14-day series, capped at
    0.15/day, decayed 5%/day over a 30-day projection from the last-3-days
    level. Breakouts grow in *both* halves (median early slope 0.14); traps
-   are flat then spike late (median early slope 0.00).
+   are flat then spike late (median early slope 0.00). For a new launch
+   with <7 active days there is no second half to check against, so the
+   rate is the log-slope over **all** its active days, shrunk toward 0 by
+   (k−1)/(k+1) for k active days (a 1-day-old game: rate 0), and the base
+   level is the mean of its last three active days. The old code took a
+   single 2-day ratio instead — pure noise on a flat series, which gave
+   flat young games 100k+ projections (19 of 31 practice false positives).
+   Fixed in the round-2 revision; see REVISION.md.
 3. **Quality.** Favorites share (0.8 weight) and session length (0.6):
    among high-growth games the breakout rate rises 0.016 → 0.22 across
    favorites buckets and 0.027 → 0.19 across session buckets.
@@ -37,15 +44,17 @@ falls back to an empty list.
 ## Backtest (official checker, 13 public examples)
 | split | ranker | baseline A (total visits) | baseline B (last-7 growth) |
 |---|---|---|---|
-| quiet (p01–03) | **0.238** | 0.046 | 0.048 |
-| normal (p04–06) | **0.315** | 0.073 | 0.069 |
-| viral (p07–09) | **0.524** | 0.064 | 0.076 |
+| quiet (p01–03) | **0.387** (was 0.238) | 0.046 | 0.048 |
+| normal (p04–06) | **0.450** (was 0.315) | 0.073 | 0.069 |
+| viral (p07–09) | **0.590** (was 0.524) | 0.064 | 0.076 |
 | zero (p10–12) | **1.000** (0 false positives) | 0.000 (30 FP) | 0.000 (30 FP) |
 
-Per snapshot (official score): ex1 1.000, p01 0.168, p02 0.130, p03 0.414,
-p04 0.367, p05 0.442, p06 0.137, p07 0.424, p08 0.797, p09 0.353,
-p10–p12 1.000. Pass at the dev bar 0.4: 7/12 practice + ex1.
-Mean score 0.519. Precision@10: quiet 0.31, normal 0.37, viral 0.53.
+Per snapshot (official score): ex1 1.000, p01 0.195, p02 0.381, p03 0.586,
+p04 0.500, p05 0.448, p06 0.402, p07 0.511, p08 0.801, p09 0.457,
+p10–p12 1.000. Pass at the dev bar 0.4: 10/12 practice + ex1 (was 7/12).
+Mean score 0.607 (was 0.519). Precision@10: quiet 0.31, normal 0.37, viral 0.53.
+Round-2 revision (young-game growth estimate) improved every breakout
+snapshot; details in REVISION.md.
 
 ## Risks / caveats
 - The week-gate threshold (0.89) is fitted on 12 practice snapshots; the gap
@@ -61,11 +70,14 @@ Mean score 0.519. Precision@10: quiet 0.31, normal 0.37, viral 0.53.
   result and its per-split gains are consistent, not driven by one snapshot.
 
 ## Hidden-test expectation (rough)
-15 breakout weeks at bars 0.2/0.4/0.6 + 2 zero weeks at bar 1.0. With
-practice means (quiet 0.24, normal 0.32, viral 0.52, zero 1.0), expect
-roughly 8–11 of 15 breakout tests passed plus both zero weeks — about
-55–70 of 100 points. That should be competitive for a paid place (15 paid,
-1st $151) in a field where most entries are baseline-like.
+15 breakout weeks at bars 0.2/0.4/0.6 + 2 zero weeks at bar 1.0. With the
+revised practice means (quiet 0.39, normal 0.45, viral 0.59, zero 1.0),
+expect roughly 9 of 15 breakout tests passed plus both zero weeks — about
+60–70 of 100 points. That should be competitive for a paid place (15 paid,
+1st $151) in a field where most entries are baseline-like. (Before the
+revision the same estimate was 8–11 of 15, 55–70 points; the revision lifts
+the mean but the bar-based expectation moves only a little, because most
+of the gain is in the 0.2/0.4-bar range.)
 
 ## Files
 - `main.py` — the submission program

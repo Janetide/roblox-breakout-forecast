@@ -13,11 +13,17 @@ Method (fitted on the 12 public practice snapshots, no hidden data used):
   is the minimum of the log-linear slopes of the first half, second half and
   whole 14-day series (a game must grow in both halves, not just spike
   late), capped at 0.15/day and decayed over the 30-day projection.
-  Projected total = visits + 30 days of decaying geometric growth from the
-  last-3-days level.  Quality (favorites share, session length) scales the
-  projection: staying power shows in favorites and session length.
-  Fading spikes (peak days ago and falling) and declining last-3-day trends
-  are penalised.
+  For a new launch with fewer than 7 active days there is no second half to
+  check against, so the rate is the log-slope over ALL its active days,
+  shrunk toward 0 by (k-1)/(k+1) for k active days (a 1-day-old game has no
+  growth evidence: rate 0), and the base level is the mean of its last
+  three active days.  The old code took a single 2-day ratio instead, which
+  is day-to-day noise on a flat series and gave flat young games 100k+
+  projections.  Projected total = visits + 30 days of decaying geometric
+  growth from the base level.  Quality (favorites share, session length)
+  scales the projection: staying power shows in favorites and session
+  length.  Fading spikes (peak days ago and falling) and declining
+  last-3-day trends are penalised.
 - List length adapts to the week: the platform drift also predicts how many
   games break out (quiet ~2-4, normal ~4-8, viral 11-18), so quiet weeks
   get a short list (a long list dilutes the score when few games break out).
@@ -39,7 +45,6 @@ EMPTY_THRESH = 30000   # top projected total below this -> empty list
 LIST_CUT = 40000       # a pick needs at least this projected total
 LIST_FRAC = 0.25       # ... and at least this fraction of the top pick
 GATE = 0.89            # median established-game growth below this -> no-breakout week
-NEW_R = 0.0            # growth rate assumed for a 1-day-old game
 
 
 def log_slope(vals):
@@ -99,16 +104,28 @@ def project(game):
         overall = log_slope(d)
         r = min(early, late, overall)
         r = min(max(r, -0.05), GCAP)
+        cur = last3
     else:
-        # New launch: only the last two days carry signal.
-        if d[-1] > 0 and len(d) >= 2 and d[-2] > 0:
-            r = min(math.log(d[-1] / d[-2]), GCAP)
-            r = max(r, -0.05)
-        elif d[-1] > 0:
-            r = NEW_R
+        # New launch: few active days, so the growth estimate must use ALL
+        # of them, not the last two days alone. A single 2-day ratio on a
+        # flat series is day-to-day noise: a flat young game with a lucky
+        # last-day uptick used to get r = GCAP and a 100k+ projection,
+        # crowding out real growers (19 of the 31 false positives on the
+        # practice set were young games). The log-slope over the active days
+        # averages the noise out, and the (k-1)/(k+1) shrink pulls the rate
+        # toward 0 when it rests on few observations (a 1-day-old game has
+        # no growth evidence at all: r = 0). The base level is the mean of
+        # the last three active days, not sum(d[-3:])/3, which divided by 3
+        # even when only 1-2 days had visits.
+        act = [v for v in d if v > 0]
+        tail = act[-3:]
+        cur = sum(tail) / len(tail) if tail else 0.0
+        if len(act) >= 2:
+            r = log_slope(act)
+            r = min(max(r, -0.05), GCAP)
+            r *= (len(act) - 1) / (len(act) + 1)
         else:
-            r = -0.05
-    cur = last3
+            r = 0.0
     proj = 0.0
     rate = r
     for _ in range(30):
